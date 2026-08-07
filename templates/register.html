@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Daftar WarungPOS</title>
+
+<style>
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:Arial,sans-serif;
+}
+
+body{
+    background:#c91f2f;
+    height:100vh;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+}
+
+.container{
+    width:350px;
+    background:white;
+    padding:35px;
+    border-radius:20px;
+    text-align:center;
+}
+
+.logo{
+    width:100px;
+    margin-bottom:15px;
+    animation: naikTurun 1s infinite alternate;
+}
+
+@keyframes naikTurun{
+    from{
+        transform: translateY(0px);
+    }
+
+    to{
+        transform: translateY(-20px);
+    }
+}
+
+h1{
+    color:#c91f2f;
+    margin-bottom:5px;
+}
+
+.subtitle{
+    color:gray;
+    margin-bottom:25px;
+}
+
+input{
+    width:100%;
+    padding:14px;
+    margin:10px 0;
+    border:none;
+    border-radius:10px;
+    background:#f1f1f1;
+}
+
+button{
+    width:100%;
+    padding:14px;
+    border:none;
+    border-radius:10px;
+    background:#c91f2f;
+    color:white;
+    font-size:18px;
+    cursor:pointer;
+    margin-top: 10px;
+}
+
+.forgot {
+    display: inline-block;
+    margin-top: 15px;
+    color: #c91f2f;
+    text-decoration: none;
+    font-size: 14px;
+}
+
+.footer{
+    margin-top:20px;
+    color:gray;
+    font-size:14px;
+}
+
+#link{
+    margin-top:18px;
+}
+
+#link a{
+    color:#c91f2f;
+    text-decoration: none;
+    font-size:14px;
+    font-weight: bold;
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <img src="/static/logo.png" class="logo">
+
+    <h1>WARUNG POS</h1>
+
+    <p class="subtitle">
+        Daftar Akun Baru
+    </p>
+
+    {% if error %}
+    <div style="color: #c91f2f; margin-bottom: 15px; font-size: 14px; font-weight: bold; background: #ffebeb; padding: 10px; border-radius: 8px; border: 1px solid #ffcccc; text-align: center;">
+        ⚠️ {{ error }}
+    </div>
+    {% endif %}
+
+    <form method="POST" onsubmit="return validateForm()">
+
+        <input
+            type="text"
+            name="username"
+            placeholder="Buat Username"
+            required
+        >
+
+        <input
+            type="email"
+            name="email"
+            placeholder="Masukkan Email Anda"
+            required
+        >
+
+        <input
+            type="password"
+            id="password"
+            name="password"
+            placeholder="Buat Password"
+            required
+        >
+
+        <input
+            type="password"
+            id="confirm_password"
+            placeholder="Konfirmasi Password"
+            required
+        >
+
+        <button type="submit">
+            DAFTAR SEKARANG
+        </button>
+
+    </form>
+
+    <div id="link">
+        <span style="font-size: 14px; color: gray;">Sudah punya akun? </span>
+        <a href="/login">Login di sini</a>
+    </div>
+
+    <div class="footer">
+        © 2026 WarungPOS
+    </div>
+</div>
+
+<script>
+function validateForm() {
+    const password = document.getElementById('password').value;
+    const confirmPassword = document.getElementById('confirm_password').value;
+    if (password !== confirmPassword) {
+        alert("Password dan Konfirmasi Password tidak cocok!");
+        return false;
+    }
+    return true;
+}
+</script>
+
+</body>
+</html>

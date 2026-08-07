@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kelola Menu — WARUNG POS</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .km-wrap {
+            max-width: 1100px;
+            margin: 30px auto;
+            padding: 0 20px;
+            display: grid;
+            grid-template-columns: 380px 1fr;
+            gap: 25px;
+            align-items: start;
+        }
+
+        /* ---- FORM CARD ---- */
+        .km-form-card {
+            background: white;
+            border-radius: 20px;
+            padding: 28px 26px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+            position: sticky;
+            top: 20px;
+        }
+
+        .km-form-card h2 {
+            color: #d62828;
+            font-size: 20px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .km-form-card label {
+            display: block;
+            font-size: 13px;
+            font-weight: bold;
+            color: #555;
+            margin-bottom: 5px;
+            margin-top: 14px;
+        }
+
+        .km-form-card input[type=text],
+        .km-form-card input[type=number],
+        .km-form-card select {
+            width: 100%;
+            padding: 11px 14px;
+            border: 1.5px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 15px;
+            transition: 0.2s;
+            background: #fafafa;
+            box-sizing: border-box;
+        }
+
+        .km-form-card input:focus,
+        .km-form-card select:focus {
+            outline: none;
+            border-color: #d62828;
+            background: white;
+            box-shadow: 0 0 0 3px rgba(214, 40, 40, 0.1);
+        }
+
+        /* IMAGE UPLOAD */
+        .upload-area {
+            border: 2px dashed #e0e0e0;
+            border-radius: 12px;
+            padding: 18px;
+            text-align: center;
+            cursor: pointer;
+            transition: 0.2s;
+            position: relative;
+            margin-top: 5px;
+            background: #fafafa;
+        }
+
+        .upload-area:hover {
+            border-color: #d62828;
+            background: #fff5f5;
+        }
+
+        .upload-area input[type=file] {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            cursor: pointer;
+            width: 100%;
+            height: 100%;
+        }
+
+        .upload-area .upload-icon {
+            font-size: 30px;
+        }
+
+        .upload-area p {
+            margin: 6px 0 0;
+            font-size: 13px;
+            color: #888;
+        }
+
+        #preview-img {
+            width: 100%;
+            height: 130px;
+            object-fit: cover;
+            border-radius: 10px;
+            margin-top: 10px;
+            display: none;
+        }
+
+        /* SUBMIT BTN */
+        .km-btn-add {
+            margin-top: 20px;
+            width: 100%;
+            padding: 13px;
+            background: #d62828;
+            color: white;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .km-btn-add:hover {
+            background: #a4161a;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(214, 40, 40, 0.3);
+        }
+
+        /* ---- ALERTS ---- */
+        .alert-error {
+            background: #fff0f0;
+            color: #c0392b;
+            border: 1.5px solid #f5c6cb;
+            border-radius: 10px;
+            padding: 11px 14px;
+            font-size: 14px;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .alert-success {
+            background: #f0fff5;
+            color: #16a34a;
+            border: 1.5px solid #bbf7d0;
+            border-radius: 10px;
+            padding: 11px 14px;
+            font-size: 14px;
+            margin-bottom: 15px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* ---- TABLE CARD ---- */
+        .km-list-card {
+            background: white;
+            border-radius: 20px;
+            padding: 25px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+        }
+
+        .km-list-card h2 {
+            color: #222;
+            font-size: 20px;
+            margin-bottom: 18px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .km-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .km-table th {
+            background: #fef2f2;
+            color: #d62828;
+            padding: 11px 14px;
+            text-align: left;
+            font-size: 13px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .km-table td {
+            padding: 12px 14px;
+            border-bottom: 1px solid #f0f0f0;
+            font-size: 14px;
+            vertical-align: middle;
+        }
+
+        .km-table tr:last-child td {
+            border-bottom: none;
+        }
+
+        .km-table tr:hover td {
+            background: #fffaf9;
+        }
+
+        .km-thumb {
+            width: 52px;
+            height: 44px;
+            object-fit: cover;
+            border-radius: 8px;
+        }
+
+        .km-badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .km-badge.makanan {
+            background: #fef3c7;
+            color: #b45309;
+        }
+
+        .km-badge.minuman {
+            background: #e0f2fe;
+            color: #0369a1;
+        }
+
+        .km-badge.snack {
+            background: #f3e8ff;
+            color: #7e22ce;
+        }
+
+        .km-btn-del {
+            background: #fee2e2;
+            color: #dc2626;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .km-btn-del:hover {
+            background: #dc2626;
+            color: white;
+        }
+
+        /* EMPTY STATE */
+        .km-empty {
+            text-align: center;
+            padding: 40px 20px;
+            color: #aaa;
+        }
+
+        .km-empty .km-empty-icon {
+            font-size: 48px;
+            margin-bottom: 10px;
+        }
+
+        /* BACK BTN */
+        .km-back-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: white;
+            text-decoration: none;
+            font-weight: bold;
+            border: 2px solid white;
+            padding: 8px 16px;
+            border-radius: 10px;
+            transition: 0.3s;
+            font-size: 14px;
+        }
+
+        .km-back-btn:hover {
+            background: white;
+            color: #d40000;
+        }
+
+        @media (max-width: 768px) {
+            .km-wrap {
+                grid-template-columns: 1fr;
+            }
+
+            .km-form-card {
+                position: static;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- NAVBAR -->
+    <div class="navbar">
+        <div class="logo-area">
+            <img src="{{ url_for('static', filename='logo.png') }}" class="logo">
+            <div>
+                <h1>WARUNG POS</h1>
+                <p style="font-size:13px; color:#ffd7d7;">Kelola Menu</p>
+            </div>
+        </div>
+        <div class="top-right">
+            <a href="/home" class="km-back-btn">← Kembali ke Kasir</a>
+        </div>
+    </div>
+
+    <div class="km-wrap">
+
+        <!-- FORM TAMBAH -->
+        <div class="km-form-card">
+            <h2>➕ Tambah Menu Baru</h2>
+
+            {% if error %}
+            <div class="alert-error">⚠️ {{ error }}</div>
+            {% endif %}
+
+            {% if success %}
+            <div class="alert-success">✅ {{ success }}</div>
+            {% endif %}
+
+            <form method="POST" enctype="multipart/form-data">
+
+                <label for="nama">Nama Menu *</label>
+                <input type="text" id="nama" name="nama" placeholder="cth: Nasi Goreng Spesial" required>
+
+                <label for="harga">Harga (Rp) *</label>
+                <input type="number" id="harga" name="harga" placeholder="cth: 15000" min="1" required>
+
+                <label for="kategori">Kategori *</label>
+                <select id="kategori" name="kategori" required>
+                    <option value="" disabled selected>-- Pilih Kategori --</option>
+                    <option value="makanan">🍛 Makanan</option>
+                    <option value="minuman">🥤 Minuman</option>
+                    <option value="snack">🍟 Snack</option>
+                </select>
+
+                <label>Foto Menu (opsional)</label>
+                <div class="upload-area" id="uploadArea">
+                    <input type="file" name="gambar" id="gambarInput" accept=".jpg,.jpeg,.png,.webp"
+                        onchange="previewGambar(this)">
+                    <div class="upload-icon">📷</div>
+                    <p>Klik atau seret gambar ke sini<br>
+                        <small>JPG, PNG, WEBP — maks 2 MB</small>
+                    </p>
+                </div>
+                <img id="preview-img" src="#" alt="Preview">
+
+                <button type="submit" class="km-btn-add">
+                    ➕ Tambah Menu
+                </button>
+
+            </form>
+        </div>
+
+        <!-- DAFTAR MENU -->
+        <div class="km-list-card">
+            <h2>📋 Daftar Menu
+                <span style="margin-left:auto; font-size:14px; color:#888; font-weight:normal;">
+                    {{ menus|length }} item
+                </span>
+            </h2>
+
+            {% if menus %}
+            <table class="km-table">
+                <thead>
+                    <tr>
+                        <th>Foto</th>
+                        <th>Nama</th>
+                        <th>Harga</th>
+                        <th>Kategori</th>
+                        <th>Aksi</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in menus %}
+                    <tr>
+                        <td>
+                            <img class="km-thumb" src="{{ url_for('static', filename='images/' + item.gambar) }}"
+                                alt="{{ item.nama }}" onerror="this.src='https://via.placeholder.com/52x44?text=?'">
+                        </td>
+                        <td><strong>{{ item.nama }}</strong></td>
+                        <td style="color:#d62828; font-weight:bold;">Rp {{ "{:,}".format(item.harga).replace(",", ".")
+                            }}</td>
+                        <td>
+                            <span class="km-badge {{ item.kategori }}">
+                                {% if item.kategori == 'makanan' %}🍛
+                                {% elif item.kategori == 'minuman' %}🥤
+                                {% else %}🍟{% endif %}
+                                {{ item.kategori|capitalize }}
+                            </span>
+                        </td>
+                        <td>
+                            <a href="/hapus-menu/{{ item.id }}" onclick="return confirm('Hapus menu {{ item.nama }}?')">
+                                <button class="km-btn-del">🗑 Hapus</button>
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="km-empty">
+                <div class="km-empty-icon">🍽️</div>
+                <p>Belum ada menu. Tambahkan menu pertama Anda!</p>
+            </div>
+            {% endif %}
+        </div>
+
+    </div>
+
+    <script>
+        function previewGambar(input) {
+            const file = input.files[0];
+            if (!file) return;
+
+            const maxSize = 2 * 1024 * 1024; // 2 MB
+            if (file.size > maxSize) {
+                alert('Ukuran file terlalu besar! Maksimal 2 MB.');
+                input.value = '';
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const img = document.getElementById('preview-img');
+                img.src = e.target.result;
+                img.style.display = 'block';
+                document.querySelector('#uploadArea .upload-icon').style.display = 'none';
+                document.querySelector('#uploadArea p').style.display = 'none';
+            };
+            reader.readAsDataURL(file);
+        }
+    </script>
+
+</body>
+
+</html>

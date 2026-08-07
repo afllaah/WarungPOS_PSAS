@@ -1,17 +1,33 @@
 from flask import Flask, render_template, request, redirect, session
 import sqlite3
 import qrcode
-from datetime import datetime
+import midtransclient
+from datetime import datetime, timedelta
+import os
+import secrets
+import smtplib
+from email.mime.text import MIMEText
+from dotenv import load_dotenv
+
+load_dotenv()
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, 'database.db')
 
 app = Flask(__name__)
 app.secret_key = "kasir123"
-
+snap = midtransclient.Snap(
+    is_production=False,
+    server_key=os.environ.get('MIDTRANS_SERVER_KEY'),
+    client_key=os.environ.get('MIDTRANS_CLIENT_KEY')
+)
 # ================= DATABASE =================
 def init_db():
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
 
+    # TABLE USER
     c.execute('''
         CREATE TABLE IF NOT EXISTS user(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -20,6 +36,21 @@ def init_db():
         )
     ''')
 
+    # Add columns if they do not exist
+    try:
+        c.execute('ALTER TABLE user ADD COLUMN email TEXT')
+    except sqlite3.OperationalError:
+        pass
+    try:
+        c.execute('ALTER TABLE user ADD COLUMN reset_token TEXT')
+    except sqlite3.OperationalError:
+        pass
+    try:
+        c.execute('ALTER TABLE user ADD COLUMN reset_token_expiry TEXT')
+    except sqlite3.OperationalError:
+        pass
+
+    # TABLE TRANSAKSI
     c.execute('''
         CREATE TABLE IF NOT EXISTS transaksi(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -28,57 +59,266 @@ def init_db():
         )
     ''')
 
+    # TABLE MENU
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS menu(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            nama TEXT UNIQUE,
+            harga INTEGER,
+            gambar TEXT,
+            kategori TEXT
+        )
+    ''')
+
     conn.commit()
     conn.close()
 
-# ================= USER DEFAULT =================
+# ================= ADMIN DEFAULT =================
 def create_admin():
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DB_PATH)
     c = conn.cursor()
 
     user = c.execute(
-        "SELECT * FROM user WHERE username='admin'"
+        "SELECT * FROM user WHERE username=?",
+        ('admin',)
     ).fetchone()
 
     if not user:
+
         c.execute(
-            "INSERT INTO user VALUES(NULL,'admin','1234')"
+            "INSERT INTO user(username,password,email) VALUES(?,?,?)",
+            ('admin','1234','admin@warungpos.com')
         )
 
     conn.commit()
     conn.close()
 
+# ================= SEED MENU =================
+def seed_menu():
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+
+    count = c.execute("SELECT COUNT(*) FROM menu").fetchone()[0]
+    if count == 0:
+        default_menu = [
+            ("Nasi Goreng",   15000, "nasigoreng.jpg",   "makanan"),
+            ("Mie Goreng",    12000, "miegoreng.jpg",    "makanan"),
+            ("Ayam Geprek",   12000, "ayamgeprek.jpg",   "makanan"),
+            ("Ayam Bakar",    18000, "ayambakar.jpg",    "makanan"),
+            ("Ayam Penyet",   18000, "ayampenyet.jpg",   "makanan"),
+            ("Bakso",         13000, "bakso.jpg",        "makanan"),
+            ("Burger",        17000, "burger.jpg",       "makanan"),
+            ("Lele Goreng",   15000, "lelegoreng.jpg",   "makanan"),
+            ("Spaghetti",     16000, "spaghetti.jpg",    "makanan"),
+            ("Dimsum Mentai", 15000, "dimsummentai.jpg", "snack"),
+            ("Kentang Goreng",12000, "kentanggoreng.jpg","snack"),
+            ("Es Kopi",       10000, "eskopi.jpg",       "minuman"),
+            ("Es Teh",         5000, "esteh.jpg",        "minuman"),
+            ("Matcha Latte",  16000, "matchalatte.jpg",  "minuman"),
+            ("Thai Tea",      12000, "thaitea.jpg",      "minuman"),
+        ]
+        c.executemany(
+            "INSERT OR IGNORE INTO menu(nama, harga, gambar, kategori) VALUES(?, ?, ?, ?)",
+            default_menu
+        )
+        conn.commit()
+
+    conn.close()
+
 init_db()
 create_admin()
+seed_menu()
+
+# ================= SPLASH =================
+@app.route("/")
+def splash():
+
+    return render_template("loading.html")
 
 # ================= LOGIN =================
 @app.route('/login', methods=['GET','POST'])
 def login():
+    error = None
 
     if request.method == 'POST':
 
-        username = request.form['username']
+        identifier = request.form['username']  # Bisa berupa username atau email
         password = request.form['password']
 
-        conn = sqlite3.connect('database.db')
+        conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
 
         user = c.execute(
-            "SELECT * FROM user WHERE username=? AND password=?",
-            (username,password)
+            "SELECT * FROM user WHERE (username=? OR email=?) AND password=?",
+            (identifier, identifier, password)
         ).fetchone()
 
         conn.close()
 
         if user:
-            session['user'] = username
-            return redirect('/')
-
+            # user[1] adalah username
+            session['user'] = user[1]
+            return redirect('/home')
         else:
-            return "Login gagal"
+            error = "Username/Email atau password salah!"
 
-    return render_template('login.html')
+    return render_template('login.html', error=error)
+
+# ================= REGISTER =================
+@app.route('/register', methods=['GET','POST'])
+def register():
+    error = None
+
+    if request.method == 'POST':
+
+        username = request.form['username']
+        email = request.form['email']
+        password = request.form['password']
+
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+
+        # Cek jika username atau email sudah terdaftar
+        existing_user = c.execute(
+            "SELECT * FROM user WHERE username=? OR email=?",
+            (username, email)
+        ).fetchone()
+
+        if existing_user:
+            error = "Username atau Email sudah terdaftar!"
+            conn.close()
+        else:
+            c.execute(
+                "INSERT INTO user(username,email,password) VALUES(?,?,?)",
+                (username,email,password)
+            )
+            conn.commit()
+            conn.close()
+            return redirect('/login')
+
+    return render_template('register.html', error=error)
+
+# ================= SMTP CONFIGURATION =================
+SMTP_SERVER = "smtp.gmail.com"
+SMTP_PORT = 587
+SMTP_EMAIL = "your-email@gmail.com"  # Ganti dengan email pengirim Anda
+SMTP_PASSWORD = "your-app-password"  # Ganti dengan password aplikasi Google/Gmail Anda
+
+def send_reset_email(to_email, reset_link):
+    subject = "Reset Password WarungPOS"
+    body = f"""Halo,
+
+Kami menerima permintaan untuk mengatur ulang password akun WarungPOS Anda.
+Silakan klik link di bawah ini untuk mengatur ulang password Anda:
+
+{reset_link}
+
+Link ini berlaku selama 1 jam. Jika Anda tidak merasa melakukan permintaan ini, abaikan saja email ini.
+
+Salam,
+Tim WarungPOS"""
+
+    msg = MIMEText(body)
+    msg['Subject'] = subject
+    msg['From'] = SMTP_EMAIL
+    msg['To'] = to_email
+
+    try:
+        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
+            server.starttls()
+            server.login(SMTP_EMAIL, SMTP_PASSWORD)
+            server.sendmail(SMTP_EMAIL, to_email, msg.as_string())
+        return True
+    except Exception as e:
+        print(f"[ERROR SMTP] Gagal mengirim email: {e}")
+        return False
+
+# ================= LUPA PASSWORD =================
+@app.route('/forgot-password', methods=['GET','POST'])
+def forgot_password():
+    message = None
+    error = None
+
+    if request.method == 'POST':
+        email = request.form['email']
+
+        conn = sqlite3.connect(DB_PATH)
+        c = conn.cursor()
+
+        user = c.execute(
+            "SELECT * FROM user WHERE email=?",
+            (email,)
+        ).fetchone()
+
+        if user:
+            token = secrets.token_hex(16)
+            expiry = (datetime.now() + timedelta(hours=1)).isoformat()
+
+            c.execute(
+                "UPDATE user SET reset_token=?, reset_token_expiry=? WHERE email=?",
+                (token, expiry, email)
+            )
+            conn.commit()
+            conn.close()
+
+            reset_link = f"http://127.0.0.1:5000/reset-password/{token}"
+            
+            # Print link reset ke CMD untuk memudahkan pengujian lokal
+            print("="*60)
+            print(f"DEVELOPER TEST RESET LINK: {reset_link}")
+            print("="*60)
+
+            success = send_reset_email(email, reset_link)
+            if success:
+                message = "Link reset password telah dikirim ke email Anda!"
+            else:
+                message = f"Link reset berhasil dibuat. (SMTP belum dikonfigurasi dengan benar. Silakan gunakan link pengujian ini: {reset_link})"
+        else:
+            conn.close()
+            error = "Email tidak terdaftar!"
+
+    return render_template('forgot_password.html', message=message, error=error)
+
+# ================= RESET PASSWORD =================
+@app.route('/reset-password/<token>', methods=['GET','POST'])
+def reset_password(token):
+    error = None
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+
+    user = c.execute(
+        "SELECT * FROM user WHERE reset_token=?",
+        (token,)
+    ).fetchone()
+
+    if not user:
+        conn.close()
+        return "<h3>Token tidak valid atau kedaluwarsa.</h3><br><a href='/login'>Kembali ke Login</a>"
+
+    # Cek expiry token (kolom indeks 5 adalah reset_token_expiry)
+    expiry_str = user[5]
+    if expiry_str:
+        expiry = datetime.fromisoformat(expiry_str)
+        if datetime.now() > expiry:
+            conn.close()
+            return "<h3>Token telah kedaluwarsa. Silakan minta link baru.</h3><br><a href='/forgot-password'>Lupa Password</a>"
+
+    if request.method == 'POST':
+        password = request.form['password']
+
+        c.execute(
+            "UPDATE user SET password=?, reset_token=NULL, reset_token_expiry=NULL WHERE reset_token=?",
+            (password, token)
+        )
+        conn.commit()
+        conn.close()
+        return "<h3>Password berhasil diubah!</h3><br><a href='/login'>Login Sekarang</a>"
+
+    conn.close()
+    return render_template('reset_password.html', token=token)
 
 # ================= LOGOUT =================
 @app.route('/logout')
@@ -87,62 +327,43 @@ def logout():
     session.clear()
     return redirect('/login')
 
-# ================= MENU =================
-MENU = [
-
-    # MAKANAN
-    {"nama":"Nasi Goreng","harga":15000},
-    {"nama":"Mie Goreng","harga":12000},
-    {"nama":"Ayam Geprek","harga":18000},
-    {"nama":"Ayam Bakar","harga":20000},
-    {"nama":"Ayam Penyet","harga":17000},
-    {"nama":"Lele Goreng","harga":14000},
-    {"nama":"Nasi Ayam Crispy","harga":18000},
-    {"nama":"Bakso","harga":13000},
-    {"nama":"Soto Ayam","harga":12000},
-    {"nama":"Seblak","harga":10000},
-    {"nama":"Martabak Telur","harga":15000},
-    {"nama":"Nasi Kebuli","harga":25000},
-    {"nama":"Burger","harga":17000},
-    {"nama":"Kentang Goreng","harga":12000},
-    {"nama":"Spaghetti","harga":20000},
-
-    # MINUMAN
-    {"nama":"Es Teh","harga":5000},
-    {"nama":"Teh Hangat","harga":4000},
-    {"nama":"Es Jeruk","harga":7000},
-    {"nama":"Jeruk Hangat","harga":6000},
-    {"nama":"Kopi Hitam","harga":7000},
-    {"nama":"Cappuccino","harga":12000},
-    {"nama":"Matcha Latte","harga":15000},
-    {"nama":"Thai Tea","harga":12000},
-    {"nama":"Milkshake Coklat","harga":15000},
-    {"nama":"Air Mineral","harga":4000},
-
-    # SNACK
-    {"nama":"Roti Bakar","harga":10000},
-    {"nama":"Pisang Coklat","harga":12000},
-    {"nama":"Cireng","harga":8000},
-    {"nama":"Tahu Crispy","harga":9000},
-    {"nama":"Sosis Bakar","harga":10000},
-    {"nama":"Dimsum","harga":15000},
-
-]
-
-# ================= HALAMAN KASIR =================
-@app.route('/', methods=['GET','POST'])
+# ================= HOME / KASIR =================
+@app.route('/home', methods=['GET','POST'])
 def index():
 
     if 'user' not in session:
         return redirect('/login')
 
+    # ================= AMBIL RIWAYAT =================
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    c = conn.cursor()
+
+    c.execute("""
+        SELECT * FROM transaksi
+        ORDER BY id DESC
+        LIMIT 5
+    """)
+    riwayat = c.fetchall()
+
+    # Ambil menu dari database
+    c.execute("SELECT nama, harga, gambar, kategori FROM menu")
+    rows = c.fetchall()
+    menu_db = [{"nama": r["nama"], "harga": r["harga"], "gambar": r["gambar"], "kategori": r["kategori"]} for r in rows]
+
+    conn.close()
+
+    # ================= PROSES TRANSAKSI =================
     if request.method == 'POST':
 
         names = request.form.getlist('nama')
         prices = request.form.getlist('harga')
         qtys = request.form.getlist('qty')
 
-        bayar = int(request.form['bayar'])
+        try:
+            bayar = int(request.form.get('bayar', 0) or 0)
+        except ValueError:
+            bayar = 0
 
         total = 0
         items = []
@@ -156,50 +377,138 @@ def index():
             total += subtotal
 
             if qty > 0:
+
                 items.append({
                     'nama': names[i],
                     'qty': qty,
+                    'harga': harga,
                     'subtotal': subtotal
                 })
 
         kembalian = bayar - total
 
-        # simpan transaksi
-        conn = sqlite3.connect('database.db')
+        # ================= SIMPAN TRANSAKSI =================
+        conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
 
         tanggal = datetime.now().strftime("%d-%m-%Y %H:%M")
 
         c.execute(
             "INSERT INTO transaksi(tanggal,total) VALUES(?,?)",
-            (tanggal,total)
+            (tanggal, total)
         )
+
+        transaksi_id = c.lastrowid
 
         conn.commit()
         conn.close()
 
-        # QR pembayaran
+        # ================= QRIS =================
         img = qrcode.make(f"TOTAL BAYAR Rp {total}")
-        img.save("static/qr.png")
+        qr_path = os.path.join(app.static_folder, 'qr.png')
+        img.save(qr_path)
 
+        # ================= STRUK =================
         return render_template(
             'struk.html',
             items=items,
             total=total,
             bayar=bayar,
-            kembalian=kembalian
+            kembalian=kembalian,
+            tanggal=tanggal,
+            transaksi_id=transaksi_id
         )
 
+    # ================= TAMPIL HOME =================
     return render_template(
         'index.html',
-        menu=MENU
+        menu=menu_db,
+        riwayat=riwayat
     )
+
+# ================= KELOLA MENU =================
+@app.route('/kelola-menu', methods=['GET', 'POST'])
+def kelola_menu():
+    if 'user' not in session:
+        return redirect('/login')
+
+    error = None
+    success = None
+
+    if request.method == 'POST':
+        nama      = request.form.get('nama', '').strip()
+        harga_raw = request.form.get('harga', '').strip()
+        kategori  = request.form.get('kategori', '').strip()
+        gambar_file = request.files.get('gambar')
+
+        if not nama or not harga_raw or not kategori:
+            error = "Nama, harga, dan kategori harus diisi!"
+        else:
+            try:
+                harga = int(harga_raw)
+                if harga <= 0:
+                    error = "Harga harus lebih besar dari 0!"
+                else:
+                    # Simpan gambar jika ada
+                    gambar_nama = "default.jpg"
+                    if gambar_file and gambar_file.filename:
+                        ext = os.path.splitext(gambar_file.filename)[1].lower()
+                        allowed = {'.jpg', '.jpeg', '.png', '.webp'}
+                        if ext not in allowed:
+                            error = "Format gambar harus .jpg, .jpeg, .png, atau .webp!"
+                        else:
+                            safe_nama = nama.lower().replace(' ', '')
+                            gambar_nama = safe_nama + ext
+                            save_path = os.path.join(app.static_folder, 'images', gambar_nama)
+                            gambar_file.save(save_path)
+
+                    if not error:
+                        conn = sqlite3.connect(DB_PATH)
+                        c = conn.cursor()
+                        existing = c.execute("SELECT id FROM menu WHERE nama=?", (nama,)).fetchone()
+                        if existing:
+                            error = f"Menu '{nama}' sudah ada!"
+                        else:
+                            c.execute(
+                                "INSERT INTO menu(nama, harga, gambar, kategori) VALUES(?, ?, ?, ?)",
+                                (nama, harga, gambar_nama, kategori)
+                            )
+                            conn.commit()
+                            success = f"Menu '{nama}' berhasil ditambahkan!"
+                        conn.close()
+            except ValueError:
+                error = "Harga harus berupa angka!"
+
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    c = conn.cursor()
+    c.execute("SELECT id, nama, harga, gambar, kategori FROM menu ORDER BY kategori, nama")
+    menus = c.fetchall()
+    conn.close()
+
+    return render_template('kelola_menu.html', menus=menus, error=error, success=success)
+
+# ================= HAPUS MENU =================
+@app.route('/hapus-menu/<int:menu_id>')
+def hapus_menu(menu_id):
+    if 'user' not in session:
+        return redirect('/login')
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute("DELETE FROM menu WHERE id=?", (menu_id,))
+    conn.commit()
+    conn.close()
+
+    return redirect('/kelola-menu')
 
 # ================= RIWAYAT =================
 @app.route('/riwayat')
 def riwayat():
 
-    conn = sqlite3.connect('database.db')
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+
     c = conn.cursor()
 
     data = c.execute(
@@ -212,6 +521,57 @@ def riwayat():
         'riwayat.html',
         data=data
     )
+
+# ================= LIHAT STRUK =================
+@app.route('/lihat_struk/<int:id>')
+def lihat_struk(id):
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+
+    data = c.execute(
+        "SELECT * FROM transaksi WHERE id=?",
+        (id,)
+    ).fetchone()
+
+    conn.close()
+
+    return render_template(
+        'lihat_struk.html',
+        data=data
+    )
+
+
+
+# ================= STRUK =================
+@app.route('/struk')
+def struk():
+
+    return render_template('struk.html')
+
+@app.route('/bayar-qris/')
+@app.route('/bayar-qris/<int:total>')
+def bayar_qris(total=0):
+    if not total or total <= 0:
+        return redirect('/home')
+
+    param = {
+        "transaction_details": { 
+            "order_id": f"ORDER-{datetime.now().timestamp()}",
+            "gross_amount": total
+        },
+        "callbacks": {
+            "finish": "http://127.0.0.1:5000/home",
+            "unfinish": "http://127.0.0.1:5000/home",
+            "error": "http://127.0.0.1:5000/home"
+        }
+    }
+
+    try:
+        transaksi = snap.create_transaction(param)
+        return redirect(transaksi['redirect_url'])
+    except Exception as e:
+        return f"<h3>Gagal menyambung ke Midtrans:</h3><p>{str(e)}</p><br><a href='/home'>Kembali ke Menu</a>"
 
 # ================= RUN =================
 if __name__ == '__main__':
